@@ -786,7 +786,7 @@ $(function() {
                 </td>
                 <td>
                     {% if voter.voter_type != 1 %}
-                        {% if voter.party|slice:"0:1" in "DIR" %}
+                        {% if voter.party|slice:"0:1" in "DIRL" %}
                             <span class="party_{{voter.party|slice:"0:1"}} party" title="{{ voter.party }}">
                                 &nbsp;
                                 {{voter.party|slice:"0:1"}}
