@@ -8,6 +8,10 @@ import logging
 
 from django.conf import settings
 
+from parser.committee_member_ids import (
+    build_person_id_map,
+    partition_committee_members,
+)
 from parser.progress import Progress
 from parser.processor import YamlProcessor, yaml_load
 from parser.models import File
@@ -131,12 +135,11 @@ def parse_committee_members(options):
     if not file_changed and not options.force:
         log.info('File %s was not changed' % MEMBERS_FILE)
     else:
-        # map Bioguide IDs to GovTrack IDs
+        # map Bioguide and Thomas IDs to GovTrack IDs. Retired members stay
+        # in committee-membership-current after they drop out of
+        # legislators-current; those ids are absent from this map.
         y = yaml_load(settings.CONGRESS_PROJECT_PATH + "/congress-legislators/legislators-current.yaml")
-        person_id_map = { }
-        for m in y:
-            if "id" in m and "govtrack" in m["id"] and "bioguide" in m["id"]:
-                person_id_map[m["id"]["bioguide"]] = m["id"]["govtrack"]
+        person_id_map = build_person_id_map(y)
         
         # load committee members
         tree = yaml_load(MEMBERS_FILE)
@@ -156,10 +159,19 @@ def parse_committee_members(options):
                 print("Committee not found:", committee)
                 continue
 
-            # Process members of current committee node
-            for member in members:
+            # Process members of current committee node. A thomas or bioguide
+            # id missing from legislators-current is a retired member; skip
+            # that member instead of aborting the rest of the committee.
+            resolved_members, skipped_members = partition_committee_members(
+                members, person_id_map)
+            for member in skipped_members:
+                log.warning(
+                    "Skipping committee member not in legislators-current: %s",
+                    member.get("bioguide") or member.get("thomas") or member.get("name"),
+                )
+            for member, govtrack_id in resolved_members:
                 mobj = CommitteeMember()
-                mobj.person = Person.objects.get(id=person_id_map[member["bioguide"]])
+                mobj.person = Person.objects.get(id=govtrack_id)
                 mobj.committee = cobj
                 if "title" in member:
                     mobj.role = ROLE_MAPPING[member["title"]]
